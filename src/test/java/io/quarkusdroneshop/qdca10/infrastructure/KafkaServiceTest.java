@@ -6,13 +6,13 @@ import io.quarkus.test.junit.mockito.InjectSpy;
 import io.quarkusdroneshop.qdca10.TestUtil;
 import io.quarkusdroneshop.domain.valueobjects.OrderIn;
 import io.quarkusdroneshop.domain.valueobjects.OrderUp;
-import io.smallrye.reactive.messaging.memory.InMemoryConnector;
-import io.smallrye.reactive.messaging.memory.InMemorySink;
-import io.smallrye.reactive.messaging.memory.InMemorySource;
+import io.smallrye.reactive.messaging.memory.TestOutgoing;
+import io.smallrye.reactive.messaging.memory.TestIncoming;
+import io.smallrye.reactive.messaging.memory.TestingConnector;
+import org.eclipse.microprofile.reactive.messaging.spi.Connector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import jakarta.enterprise.inject.Any;
 import jakarta.inject.Inject;
 
 import java.time.Duration;
@@ -34,10 +34,10 @@ public class KafkaServiceTest {
     KafkaService kafkaService;
 
     @Inject
-    @Any
-    InMemoryConnector ordersInConnector;
+    @Connector("smallrye-testing")
+    TestingConnector ordersInConnector;
 
-    InMemorySource<OrderIn> ordersIn;
+    TestIncoming<OrderIn> ordersIn;
 
     @BeforeEach
     public void setUp(){
@@ -49,7 +49,7 @@ public class KafkaServiceTest {
     public void testSingleDrone() {
 
         OrderIn orderIn = TestUtil.getOrderTicket();
-        ordersIn.send(orderIn);
+        ordersIn.deliver(orderIn);
         await().atMost(5, TimeUnit.SECONDS)
                .untilAsserted(() -> verify(kafkaService, times(1)).onOrderIn(any(OrderIn.class)));
     }
