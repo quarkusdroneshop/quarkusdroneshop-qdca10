@@ -5,16 +5,16 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkusdroneshop.qdca10.TestUtil;
 import io.quarkusdroneshop.domain.valueobjects.OrderIn;
 import io.quarkusdroneshop.domain.valueobjects.OrderUp;
-import io.smallrye.reactive.messaging.memory.InMemoryConnector;
-import io.smallrye.reactive.messaging.memory.InMemorySink;
-import io.smallrye.reactive.messaging.memory.InMemorySource;
+import io.smallrye.reactive.messaging.memory.TestOutgoing;
+import io.smallrye.reactive.messaging.memory.TestIncoming;
+import io.smallrye.reactive.messaging.memory.TestingConnector;
 import org.eclipse.microprofile.reactive.messaging.Message;
+import org.eclipse.microprofile.reactive.messaging.spi.Connector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import jakarta.enterprise.inject.Any;
 import jakarta.inject.Inject;
 import java.util.List;
 
@@ -31,16 +31,16 @@ public class KafkaServiceOrderUpTest {
     KafkaService kafkaService;
 
     @Inject
-    @Any
-    InMemoryConnector ordersInConnector;
+    @Connector("smallrye-testing")
+    TestingConnector ordersInConnector;
 
-    InMemorySource<OrderIn> ordersIn;
+    TestIncoming<OrderIn> ordersIn;
 
     @Inject
-    @Any
-    InMemoryConnector ordersOutConnector;
+    @Connector("smallrye-testing")
+    TestingConnector ordersOutConnector;
 
-    InMemorySink<OrderUp> ordersOut;
+    TestOutgoing<OrderUp> ordersOut;
 
     @BeforeEach
     public void setUp(){
@@ -53,7 +53,7 @@ public class KafkaServiceOrderUpTest {
     public void testSingle() {
 
         OrderIn orderIn = TestUtil.getOrderTicket();
-        ordersIn.send(orderIn);
+        ordersIn.deliver(orderIn);
 
         try {
             Thread.sleep(7000);
@@ -61,7 +61,7 @@ public class KafkaServiceOrderUpTest {
             Thread.currentThread().interrupt();
         }
 
-        List<? extends Message<OrderUp>> ordersUp = ordersOut.received();
+        List<? extends Message<OrderUp>> ordersUp = ordersOut.sent();
         assertNotNull(ordersUp);
         assertEquals(1, ordersUp.size());
         OrderUp orderUp = ordersUp.get(0).getPayload();

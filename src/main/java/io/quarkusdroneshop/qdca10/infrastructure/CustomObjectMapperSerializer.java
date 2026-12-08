@@ -1,8 +1,7 @@
 package io.quarkusdroneshop.qdca10.infrastructure;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import io.quarkus.kafka.client.serialization.ObjectMapperSerializer;
 
 public class CustomObjectMapperSerializer<T> extends ObjectMapperSerializer<T> {
@@ -12,9 +11,7 @@ public class CustomObjectMapperSerializer<T> extends ObjectMapperSerializer<T> {
     }
 
     private static ObjectMapper createObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.registerModule(new JavaTimeModule()); // for java.time.Instant
-        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS); // ⬅️ ISO-8601 にする
+        ObjectMapper mapper = new JsonMapper(); // ⬅️ ISO-8601 にする
         return mapper;
     }
 }
