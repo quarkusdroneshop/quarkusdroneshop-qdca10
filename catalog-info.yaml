@@ -41,6 +41,9 @@ kind: API
 metadata:
   name: kafka-bsite-qdca10-in
   description: "Kafka トピック: shop-asite.qdca10-in（QDCA10注文チケット受信）"
+  tags:
+    - kafka
+    - kafka-topic
   annotations:
     backstage.io/kubernetes-cluster: b-cluster
     openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-bsite%3A9094.qdca10-in/schema"
@@ -86,6 +89,9 @@ kind: API
 metadata:
   name: kafka-bsite-orders-up
   description: "Kafka トピック: orders-up（注文完了通知）"
+  tags:
+    - kafka
+    - kafka-topic
   annotations:
     backstage.io/kubernetes-cluster: b-cluster
     openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-bsite%3A9094.orders-up/schema"
@@ -133,6 +139,9 @@ kind: API
 metadata:
   name: kafka-bsite-eighty-six
   description: "Kafka トピック: eighty-six（在庫切れ通知）"
+  tags:
+    - kafka
+    - kafka-topic
   annotations:
     backstage.io/kubernetes-cluster: b-cluster
     openmetadata/explore-url: "http://openmetadata-openmetadata.apps.cluster-8gdqh.8gdqh.sandbox2204.opentlc.com/topic/external-shop-cluster-kafka-bsite%3A9094.eighty-six/schema"
