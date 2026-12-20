@@ -18,6 +18,12 @@ spec:
     - name: report-url
       description: Test report URL
       value: $(tasks.pipeline-summary.results.report-url)
+    - name: argocd-url
+      description: ArgoCD の画面の、Application の URL (ゲートが失敗したときは、ここで Sync する)
+      value: $(tasks.argocd-release.results.argocd-url)
+    - name: release-decision
+      description: auto-synced (自動でリリース) / waiting-for-approval (人の承認待ち) / skipped
+      value: $(tasks.argocd-release.results.decision)
   workspaces:
     - name: shared-workspace
     - name: maven-cache
@@ -208,7 +214,7 @@ spec:
         name: wapiti-scan
       params:
         - name: APP_NAME
-          value: "qdca10"
+          value: "qdca10-candidate"
         - name: NAMESPACE
           value: "quarkusdroneshop-demo"
       workspaces:
@@ -302,64 +308,83 @@ spec:
             #!/bin/bash
             set -e
 
-            oc delete all -l app=qdca10 -n quarkusdroneshop-demo || true
-            oc delete bc/qdca10 -n quarkusdroneshop-demo || true
+            NS=quarkusdroneshop-demo
+            REPO=image-registry.openshift-image-registry.svc:5000/$NS/qdca10
 
-            # ── env を先読み ───────────────────────────────────────────
-            KAFKA_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.KAFKA_BOOTSTRAP_URLS}')
-            QUARKUS_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUS_LOG_LEVEL}')
-            QUARKUSDRONESHOP_LOG_LEVEL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.QUARKUSDRONESHOP_LOG_LEVEL}')
-            APICURIO_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.APICURIO_REGISTRY_URL}')
-            # ORDERS_IN_TOPIC: 単一クラスタ構成ならローカル無prefix、真のbsiteクラスタでは
-            # ConfigMap に ORDERS_IN_TOPIC=shop-asite.dataproduct-order-events を設定しておく。
-            # 未設定時はローカル無prefixにフォールバック。
-            ORDERS_IN_TOPIC=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.ORDERS_IN_TOPIC}')
-            ORDERS_IN_TOPIC="${ORDERS_IN_TOPIC:-dataproduct-assembly-dispatch}"
-            # ORDER_EVENTS_REGISTRY_URL: orders-in が読む dataproduct-order-events を
-            # 実際にシリアライズしたサイト(asite)のApicurio Registry URL。単一クラスタ
-            # 構成では未設定でよく、その場合はローカルのAPICURIO_REGISTRY_URLにフォールバック。
-            # 本物のbsiteクラスタでは ConfigMap に asite側のRegistry URLを設定しておくこと。
-            ORDER_EVENTS_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.ORDER_EVENTS_REGISTRY_URL}')
-            ORDER_EVENTS_REGISTRY_URL="${ORDER_EVENTS_REGISTRY_URL:-$APICURIO_REGISTRY_URL}"
-            # ORDERS_IN_REGISTRY_URL: dataproduct-assembly-dispatch をシリアライズした
-            # (Assembly Order Work を稼働させたサイトの) Registry URL。未設定時は上記にフォールバック。
-            ORDERS_IN_REGISTRY_URL=$(oc get configmap droneshop-config -n quarkusdroneshop-demo -o=jsonpath='{.data.ORDERS_IN_REGISTRY_URL}')
-            ORDERS_IN_REGISTRY_URL="${ORDERS_IN_REGISTRY_URL:-$ORDER_EVENTS_REGISTRY_URL}"
+            # ── 1. イメージを作る。本番扱いの qdca10 (ArgoCD が管理) と、その ImageStream は、消さない ──
+            oc delete bc/qdca10 -n $NS || true
+            oc new-build --binary --name=qdca10 --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n $NS || true
+            oc patch bc/qdca10 -n $NS --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
+            oc start-build qdca10 --from-dir=target/quarkus-app/ --follow -n $NS
+            DIGEST=$(oc get istag qdca10:latest -n $NS -o jsonpath='{.image.metadata.name}')
+            echo "ビルドしたイメージ: $REPO@$DIGEST"
 
-            oc new-build --binary --name=qdca10 --image=registry.access.redhat.com/ubi10/openjdk-25:1.24 -n quarkusdroneshop-demo || true
-            oc patch bc/qdca10 -n quarkusdroneshop-demo --type=json -p '[{"op":"replace","path":"/spec/strategy/sourceStrategy/from","value":{"kind":"DockerImage","name":"registry.access.redhat.com/ubi10/openjdk-25:1.24"}}]'
-            oc start-build qdca10 --from-dir=target/quarkus-app/ --follow -n quarkusdroneshop-demo
-            oc new-app qdca10 --name=qdca10 --allow-missing-images -n quarkusdroneshop-demo
+            # ── 2. 隔離した qdca10-candidate を起動する (DAST の対象。Kafka は読まない) ──
+            # イメージ (digest) は、起動の前に、1 回の apply で渡す (起動の後に oc set image を重ねると、Pod が 2 回、入れ替わる)
+            WORK=$(mktemp -d)
+            cp -r deploy $WORK/deploy
+            mkdir -p $WORK/deploy/final
+            cat > $WORK/deploy/final/kustomization.yaml <<EOK
+            apiVersion: kustomize.config.k8s.io/v1beta1
+            kind: Kustomization
+            resources:
+              - ../candidate
+            images:
+              - name: $REPO
+                newName: $REPO
+                digest: $DIGEST
+            EOK
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
+            oc kustomize $WORK/deploy/final | grep -E "image:"
+            oc apply -k $WORK/deploy/final -n $NS
+            if ! oc rollout status deployment/qdca10-candidate -n $NS --timeout=600s; then
+              # 失敗の原因が、後片付け (finally) で消えてしまうので、先にログと状態を、出力に残す
+              echo "================ candidate が起動しません。診断の情報 ================"
+              oc get pods -n $NS -l app=qdca10-candidate -o wide || true
+              for P in $(oc get pods -n $NS -l app=qdca10-candidate -o name | head -3); do
+                echo "--- $P の状態"
+                oc get $P -n $NS -o jsonpath='{range .status.containerStatuses[*]}{.state}{" last="}{.lastState}{"\n"}{end}' || true
+                echo "--- $P の前回のログ (末尾 80 行)"
+                oc logs $P -n $NS --previous --tail=80 2>&1 || oc logs $P -n $NS --tail=80 2>&1 || true
+              done
+              oc get events -n $NS --sort-by=.lastTimestamp | grep -i candidate | tail -15 || true
+              exit 1
+            fi
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+    # 品質ゲートを通ったときだけ、自動で Sync する。通らないときは、OutOfSync のまま止め、人が ArgoCD で Sync する
+    - name: argocd-release
+      runAfter:
+        - pipeline-summary
+      taskRef:
+        kind: Task
+        name: argocd-release
+      params:
+        - name: APP_NAME
+          value: qdca10
+        - name: NAMESPACE
+          value: quarkusdroneshop-demo
+        - name: APPLICATION
+          value: quarkusdroneshop-qdca10
+        - name: REPORT_URL
+          value: $(tasks.pipeline-summary.results.report-url)
+      workspaces:
+        - name: source
+          workspace: shared-workspace
 
-            # ── トポロジー用のラベル (Deployment と Pod のテンプレートの両方。Pod に無いと、トポロジーが Pod を見つけられない) ──
-            oc label deployment/qdca10 -n quarkusdroneshop-demo \
-              app.kubernetes.io/instance=quarkusdroneshop-qdca10 app.kubernetes.io/part-of=quarkusdroneshop \
-              app.kubernetes.io/name=qdca10 --overwrite
-            oc patch deployment/qdca10 -n quarkusdroneshop-demo --type=merge -p \
-              '{"spec":{"template":{"metadata":{"labels":{"app.kubernetes.io/instance":"quarkusdroneshop-qdca10","app.kubernetes.io/part-of":"quarkusdroneshop","app.kubernetes.io/name":"qdca10"}}}}}'
-
-            # ── すべての env を 1 コマンドでセット ────────────────────
-            oc set env deployment/qdca10 \
-              JAVA_OPTS_APPEND="-Dquarkus.profile=prod" \
-              KAFKA_BOOTSTRAP_URLS="$KAFKA_URL" \
-              QUARKUS_LOG_LEVEL="$QUARKUS_LOG_LEVEL" \
-              QUARKUSDRONESHOP_LOG_LEVEL="$QUARKUSDRONESHOP_LOG_LEVEL" \
-              APICURIO_REGISTRY_URL="$APICURIO_REGISTRY_URL" \
-              ORDERS_IN_TOPIC="$ORDERS_IN_TOPIC" \
-              ORDER_EVENTS_REGISTRY_URL="$ORDER_EVENTS_REGISTRY_URL" \
-              ORDERS_IN_REGISTRY_URL="$ORDERS_IN_REGISTRY_URL" \
-              -n quarkusdroneshop-demo
-
-            # ── liveness/readiness プローブ設定 ────────────────────
-            oc set probe deployment/qdca10 --liveness --get-url=http://:8080/q/health/live --initial-delay-seconds=15 --period-seconds=15 -n quarkusdroneshop-demo
-            oc set probe deployment/qdca10 --readiness --get-url=http://:8080/q/health/ready --initial-delay-seconds=10 --period-seconds=10 -n quarkusdroneshop-demo
-
-            # Expose Route for /q/health checks from other clusters
-            oc expose svc/qdca10 -n quarkusdroneshop-demo || true
-            oc patch route qdca10 -n quarkusdroneshop-demo --type=merge -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}' || true
-            # HTTP は HTTPS へ転送する。ルーターの Cookie (Secure なし) と、HSTS の指摘 (DAST) への対応
-            oc annotate route qdca10 -n quarkusdroneshop-demo haproxy.router.openshift.io/disable_cookies=true --overwrite || true
-            oc annotate route qdca10 -n quarkusdroneshop-demo 'haproxy.router.openshift.io/hsts_header=max-age=31536000;includeSubDomains' --overwrite || true
+  finally:
+    # テスト専用の qdca10-candidate は、成功・失敗に関わらず、最後に必ず消す
+    - name: cleanup-candidate
+      taskRef:
+        kind: Task
+        name: push-app-task
+      params:
+        - name: SCRIPT
+          value: |
+            #!/bin/bash
+            NS=quarkusdroneshop-demo
+            oc delete -k deploy/candidate -n $NS --ignore-not-found=true || true
       workspaces:
         - name: source
           workspace: shared-workspace

@@ -1,0 +1,47 @@
+# テスト専用の qdca10-candidate。Pipeline が起動し、DAST・E2E を実行して、終わったら消す (ArgoCD の管理外)
+#
+# qdca10 は、本番の Kafka を読み、読んだ結果を、Kafka に書く (orders-up、eighty-six、component-stock-decrement)。
+# candidate をそのままつなぐと、実際の注文を横取りして、二重に処理し、本番の下流 (counter、在庫) に、誤った結果を流す。
+# そのため、次のように、本番から切り離す。
+#   1. Kafka を読まない (orders-in と component-stock-quantity の受信を無効にする。-D で渡す)
+#   2. Kafka への書き込み先を、使い捨てのトピックに変える (受信を止めているので、通常は、何も書かれない。念のため)
+# qdca10 は、DB を持たない。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+nameSuffix: -candidate
+labels:
+  - pairs:
+      app: qdca10-candidate
+    includeSelectors: true
+    includeTemplates: true
+patches:
+  - target: { kind: Deployment, name: qdca10 }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/name
+        value: qdca10-candidate
+      - op: replace
+        path: /metadata/labels/app.kubernetes.io~1instance
+        value: quarkusdroneshop-qdca10-candidate
+      - op: replace
+        path: /spec/template/metadata/labels/app.kubernetes.io~1instance
+        value: quarkusdroneshop-qdca10-candidate
+      # ── 本番から切り離す ──
+      # Kafka の設定は、環境変数ではなく、-D (システムプロパティ) で渡す (ハイフンを含む名前は、環境変数では、別の設定になる)
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: >-
+          -Dquarkus.profile=prod
+          -Dmp.messaging.incoming.orders-in.enabled=false
+          -Dmp.messaging.incoming.component-stock-quantity.enabled=false
+          -Dmp.messaging.outgoing.orders-up.topic=orders-up-candidate
+          -Dmp.messaging.outgoing.eighty-six.topic=eighty-six-candidate
+          -Dmp.messaging.outgoing.component-stock-decrement.topic=component-stock-decrement-candidate
+  # nameSuffix は、Route の to.name (Service 名) までは、書き換えない
+  - target: { kind: Route, name: qdca10 }
+    patch: |-
+      - op: replace
+        path: /spec/to/name
+        value: qdca10-candidate

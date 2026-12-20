@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qdca10
+  labels:
+    app: qdca10
+    app.kubernetes.io/name: qdca10
+    app.kubernetes.io/instance: quarkusdroneshop-qdca10
+    app.kubernetes.io/part-of: quarkusdroneshop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qdca10
+  template:
+    metadata:
+      labels:
+        app: qdca10
+        app.kubernetes.io/name: qdca10
+        app.kubernetes.io/instance: quarkusdroneshop-qdca10
+        app.kubernetes.io/part-of: quarkusdroneshop
+    spec:
+      containers:
+        - name: qdca10
+          # イメージは、Pipeline が ArgoCD の Application (kustomize.images) で、digest に差し替える
+          image: image-registry.openshift-image-registry.svc:5000/quarkusdroneshop-demo/qdca10:latest
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+            - containerPort: 8443
+              protocol: TCP
+          env:
+            - name: JAVA_OPTS_APPEND
+              value: "-Dquarkus.profile=prod"
+            - name: KAFKA_BOOTSTRAP_URLS
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: KAFKA_BOOTSTRAP_URLS, optional: true } }
+            - name: QUARKUS_LOG_LEVEL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: QUARKUS_LOG_LEVEL, optional: true } }
+            - name: QUARKUSDRONESHOP_LOG_LEVEL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: QUARKUSDRONESHOP_LOG_LEVEL, optional: true } }
+            - name: APICURIO_REGISTRY_URL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: APICURIO_REGISTRY_URL, optional: true } }
+            # orders-in が読むトピックと、そのスキーマの登録先 (サイトごとに違う)。ConfigMap に無いときは、アプリの既定値になる
+            - name: ORDERS_IN_TOPIC
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: ORDERS_IN_TOPIC, optional: true } }
+            # ORDER_EVENTS_REGISTRY_URL は、アプリに既定値が無い。無いと、Pod が起動しない (起動の失敗で、気づける)
+            - name: ORDER_EVENTS_REGISTRY_URL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: ORDER_EVENTS_REGISTRY_URL, optional: false } }
+            - name: ORDERS_IN_REGISTRY_URL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: ORDERS_IN_REGISTRY_URL, optional: true } }
+          livenessProbe:
+            httpGet: { path: /q/health/live, port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /q/health/ready, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
