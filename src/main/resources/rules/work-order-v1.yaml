@@ -1,0 +1,10 @@
+# 共通形式の製造指示 → 設備の形式。承認済み (approved: true) の版だけを読み込む。
+version: v1
+approved: true
+job:
+  job:        { from: workOrderId }
+  slot_color: { from: color, values: { WHITE: W, RED: R } }
+  try:        { from: attempt, min: 1, max: 10 }
+  mpo_ms:     { from: extraSeconds, factor: 1000, base: 8000, min: 8000, max: 600000 }
+  prio:       { from: deliveryOption, values: { NORMAL: 0, EXPRESS: 1 } }
+  virtual:    { from: simulated }

@@ -40,6 +40,10 @@ spec:
               valueFrom: { configMapKeyRef: { name: droneshop-config, key: QUARKUSDRONESHOP_LOG_LEVEL, optional: true } }
             - name: APICURIO_REGISTRY_URL
               valueFrom: { configMapKeyRef: { name: droneshop-config, key: APICURIO_REGISTRY_URL, optional: true } }
+            - name: DRONESHOP_FACADE_ENABLED
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: DRONESHOP_FACADE_ENABLED, optional: true } }
+            - name: FACTORY_REGISTRY_URL
+              valueFrom: { configMapKeyRef: { name: droneshop-config, key: FACTORY_REGISTRY_URL, optional: true } }
             # orders-in が読むトピックと、そのスキーマの登録先 (サイトごとに違う)。ConfigMap に無いときは、アプリの既定値になる
             - name: ORDERS_IN_TOPIC
               valueFrom: { configMapKeyRef: { name: droneshop-config, key: ORDERS_IN_TOPIC, optional: true } }

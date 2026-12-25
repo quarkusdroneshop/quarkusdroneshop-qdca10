@@ -34,6 +34,7 @@ patches:
         path: /spec/template/spec/containers/0/env/0/value
         value: >-
           -Dquarkus.profile=prod
+          -Ddroneshop.facade.enabled=false
           -Dmp.messaging.incoming.orders-in.enabled=false
           -Dmp.messaging.incoming.component-stock-quantity.enabled=false
           -Dmp.messaging.outgoing.orders-up.topic=orders-up-candidate

@@ -1,5 +1,6 @@
 package io.quarkusdroneshop.qdca10.infrastructure;
 
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import io.quarkus.runtime.annotations.RegisterForReflection;
 import io.quarkusdroneshop.qdca10.domain.Inventory;
 import io.quarkusdroneshop.qdca10.domain.Qdca10;
@@ -43,6 +44,9 @@ public class KafkaService {
     @Channel("component-stock-decrement")
     Emitter<ComponentStockDecrement> componentStockDecrementEmitter;
 
+    @ConfigProperty(name = "droneshop.facade.enabled", defaultValue = "false")
+    boolean facadeEnabled;
+
     @Incoming("component-stock-quantity")
     public void onComponentStockUpdate(final ComponentStockUpdate update) {
         if (update == null) {
@@ -55,6 +59,11 @@ public class KafkaService {
 
     @Incoming("orders-in")
     public CompletableFuture<Void> onOrderIn(final OrderIn orderIn) {
+
+        // 工場連携が有効な間は、工場が製造する。ここでも処理すると完了通知が二重になる
+        if (facadeEnabled) {
+            return CompletableFuture.completedFuture(null);
+        }
 
         // dataproduct-order-events は QDCA10 以外宛ての ORDER_PLACED や、
         // LINE_ITEM_STATUS_CHANGED / ORDER_CANCELLED も同じトピックに流れてくる。
