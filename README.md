@@ -1,6 +1,9 @@
 # quarkusdroneshop-qdca10
 
-Quarkus ベースのドリンク製造マイクロサービス (QDCA10 モデル)。Kafka から注文チケットを受け取り、ドリンク製造のビジネスロジックを実行し、完了イベントを送信します。在庫切れ (86'd) の場合は `eighty-six` トピックにイベントを送信します。
+QD-A10 シリーズのドローンの製造の受け口です (Quarkus、B サイト)。役割は2つあります。
+
+- **組立 (従来の方式):** 組立の指示を受け、部品を消費して完了を通知します。部品がなければ `eighty-six` に通知します。
+- **工場の手前のファサード (生産管理と工場の方式):** 生産管理の製造指示を設備の形式に変えて工場へ渡し、工場の返事を戻します。下の「ファサード」を参照してください。
 
 ## アーキテクチャ
 
@@ -26,6 +29,20 @@ quarkusdroneshop-qdca10
 | eighty-six | `eighty-six` | `eighty-six` | 送信 |
 | component-stock-decrement | `dataproduct-component-stock-decrement` | 同左 | 送信 |
 | component-stock-quantity | `dataproduct-component-stock-quantity` | 同左 | 受信 |
+
+## ファサード
+
+`DRONESHOP_FACADE_ENABLED=true` で有効になります。既定は無効です。状態は持ちません。
+
+| 向き | トピック |
+|---|---|
+| 受信 | `request-work-order` (生産管理から)、`response-factory-job` (工場から)。失敗は `.dlq` に退避 |
+| 送信 | `request-factory-job` (工場へ)、`response-work-order` (生産管理へ)、`request-work-order-quarantine` (却下した指示) |
+
+- 担当するのはPro 以外の機種 (知らない機種は `RANGE` で却下)です。
+- 変換できない指示は、`response-work-order` に `REJECTED` を返し、隔離用のトピックに残します。
+- 同じ指示が2回届いたら2回渡します。1回にまとめるのは工場です。
+- スキーマは `src/main/resources/avro/`。アプリは登録しないので、先に Apicurio に登録してください。
 
 ## ローカル開発
 
